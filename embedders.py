@@ -113,6 +113,15 @@ class Qwen3Embedder(BaseEmbedder):
     EMBED_URL = "http://localhost:11434/api/embed"
     BATCH = 16  # 本地分批，避免一次塞太多爆顯卡記憶體
 
+    # 查詢端 instruction 前綴：告訴模型「這次檢索的任務目標」，提升準度 1~5%。
+    # 重點：只加在「使用者問題」這一端，文件（建庫）端不加，這是 Qwen3 官方設計。
+    # 因此改這裡不需要重建資料庫，現有的 chroma_db 直接沿用即可。
+    # 措辭可自由調整，描述得越貼近你的場景（台灣勞動法）效果通常越好。
+    QUERY_INSTRUCTION = (
+        "Given a question about Taiwan labor law, "
+        "retrieve the most relevant legal articles that answer the question"
+    )
+
     def __init__(self) -> None:
         import requests  # 區域 import，與其他 embedder 解耦
 
@@ -148,10 +157,13 @@ class Qwen3Embedder(BaseEmbedder):
         return out
 
     def encode_documents(self, texts: list[str]) -> list[list[float]]:
+        # 文件端「不加」前綴，維持原樣（與官方建議一致）
         return self._embed(texts)
 
     def encode_query(self, text: str) -> list[float]:
-        return self._embed([text])[0]
+        # 查詢端「加上」前綴，組成官方格式：Instruct: {任務}\nQuery:{問題}
+        formatted = f"Instruct: {self.QUERY_INSTRUCTION}\nQuery:{text}"
+        return self._embed([formatted])[0]
 
 
 def get_embedder(name: str) -> BaseEmbedder:
